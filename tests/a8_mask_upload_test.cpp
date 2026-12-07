@@ -84,6 +84,11 @@ int stage_and_check(uint32_t width, uint32_t height) {
   const lt::A8Upload upload = lt::stage_a8_upload(coverage.pixels(), width, height, storage);
   CHECK(upload.rows && upload.pitch == lt::a8_upload_pitch(width));
   CHECK(readable(upload.rows, static_cast<size_t>(upload.pitch) * height));
+  // A staged copy has to own its last row's padding too; committed memory
+  // after a short buffer would only hide the overrun.
+  CHECK(upload.rows == coverage.pixels() ||
+        (upload.rows == storage.data() &&
+         storage.size() >= static_cast<size_t>(upload.pitch) * height));
   bool matches = true;
   for (uint32_t y = 0; y < height; ++y) {
     for (uint32_t x = 0; x < width; ++x) {
@@ -123,15 +128,15 @@ int upload_and_read_back(ID2D1DeviceContext* dc, uint32_t width, uint32_t height
   CHECK(SUCCEEDED(dc->EndDraw()));
   dc->SetTarget(nullptr);
 
-  ComPtr<ID2D1Bitmap1> readable;
+  ComPtr<ID2D1Bitmap1> readback;
   CHECK(SUCCEEDED(dc->CreateBitmap(
       D2D1::SizeU(width, height), nullptr, 0,
       D2D1::BitmapProperties1(
           D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, bgra, 96.0f, 96.0f),
-      &readable)));
-  CHECK(SUCCEEDED(readable->CopyFromBitmap(nullptr, target.Get(), nullptr)));
+      &readback)));
+  CHECK(SUCCEEDED(readback->CopyFromBitmap(nullptr, target.Get(), nullptr)));
   D2D1_MAPPED_RECT mapped{};
-  CHECK(SUCCEEDED(readable->Map(D2D1_MAP_OPTIONS_READ, &mapped)));
+  CHECK(SUCCEEDED(readback->Map(D2D1_MAP_OPTIONS_READ, &mapped)));
   bool matches = true;
   for (uint32_t y = 0; y < height; ++y) {
     for (uint32_t x = 0; x < width; ++x) {
@@ -139,7 +144,7 @@ int upload_and_read_back(ID2D1DeviceContext* dc, uint32_t width, uint32_t height
       matches = matches && (alpha > 127) == covered(x, y);
     }
   }
-  readable->Unmap();
+  readback->Unmap();
   if (!matches) std::fprintf(stderr, "mask %ux%u read back differently\n", width, height);
   CHECK(matches);
   return 0;

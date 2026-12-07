@@ -175,7 +175,8 @@ struct A8Upload {
 
 // Tightly packed coverage (one byte per pixel, pitch == width) as rows such a
 // driver can read to the end of their last word: `pixels` itself when the width
-// is a multiple of four, otherwise a padded copy held in `storage`.
+// is a multiple of four, otherwise a padded copy held in `storage`. The rows
+// are null when the width is too large to pad.
 A8Upload stage_a8_upload(const uint8_t* pixels, uint32_t width, uint32_t height,
                          std::vector<uint8_t>& storage);
 
